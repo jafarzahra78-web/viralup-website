@@ -114,25 +114,49 @@ adminBtn.addEventListener('click',()=>{
 document.getElementById('clearOrders').addEventListener('click',()=>{
   if(confirm(lang==='ar'?'متأكد من مسح الطلبات التجريبية؟':'Clear demo orders?')){localStorage.removeItem('viralup_demo_orders');renderOrders();}
 });
-document.getElementById('orderForm').addEventListener('submit',e=>{
+document.getElementById('orderForm').addEventListener('submit', async e => {
   e.preventDefault();
-  const order={
-    name:document.getElementById('name').value.trim(),
-    contact:document.getElementById('contact').value.trim(),
-    service:document.getElementById('service').value,
-    profile:document.getElementById('profile').value.trim(),
-    details:document.getElementById('details').value.trim(),
-    payment:document.getElementById('payment').value,
-    receipt:document.getElementById('receipt').files[0]?.name||'',
-    created:new Date().toLocaleString()
+
+  const formMsg = document.getElementById('formMsg');
+  const order = {
+    name: document.getElementById('name').value.trim(),
+    contact: document.getElementById('contact').value.trim(),
+    service: document.getElementById('service').value,
+    profile: document.getElementById('profile').value.trim(),
+    details: document.getElementById('details').value.trim(),
+    payment: document.getElementById('payment').value
   };
-  const orders=readOrders();orders.push(order);
-  localStorage.setItem('viralup_demo_orders',JSON.stringify(orders));
-  document.getElementById('formMsg').textContent=lang==='ar'
-   ?'تم حفظ الطلب تجريبياً بهذا المتصفح. لسه ما وصل إلك كصاحب الموقع؛ بدنا خادم وقاعدة بيانات للنشر الحقيقي.'
-   :'Order saved in this browser demo. It has not reached you as the site owner; a backend and database are needed for live use.';
-  e.target.reset();
-  renderOrders();
+
+  formMsg.textContent = lang === 'ar'
+    ? 'جاري إرسال طلبك...'
+    : 'Sending your order...';
+
+  try {
+    const response = await fetch('/api/orders', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify(order)
+    });
+
+    const result = await response.json();
+
+    if (!response.ok) {
+      throw new Error(result.error || 'Failed');
+    }
+
+    formMsg.textContent = lang === 'ar'
+      ? 'تم إرسال طلبك بنجاح! رح نتواصل معك قريباً ❤️'
+      : 'Your order was sent successfully! We will contact you soon. ❤️';
+
+    e.target.reset();
+
+  } catch (error) {
+    formMsg.textContent = lang === 'ar'
+      ? 'ما قدرنا نرسل الطلب. حاول مرة تانية.'
+      : 'Could not send the order. Please try again.';
+  }
 });
 </script>
 </body>
