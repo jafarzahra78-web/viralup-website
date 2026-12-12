@@ -45,8 +45,8 @@ footer{border-top:1px solid var(--line);padding:28px 20px;text-align:center;colo
   </section>
 
   <section id="adminPanel" class="hidden">
-    <div class="section-head"><h2 data-ar="لوحة الطلبات التجريبية" data-en="Demo orders dashboard">لوحة الطلبات التجريبية</h2>
-    <p class="muted" data-ar="الطلبات المحفوظة على هذا المتصفح فقط." data-en="Orders saved in this browser only.">الطلبات المحفوظة على هذا المتصفح فقط.</p></div>
+    <div class="section-head"><h2 data-ar="طلبات العملاء" data-en="Customer orders">لوحة الطلبات التجريبية</h2>
+    <p class="muted" data-ar="الطلبات المحفوظة في قاعدة البيانات." data-en="Orders stored in the database.">الطلبات المحفوظة على هذا المتصفح فقط.</p></div>
     <div class="formbox">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:15px">
         <strong id="orderCount">0 طلب</strong>
@@ -92,28 +92,97 @@ btn.addEventListener('click',()=>{
   btn.textContent=lang==='ar'?'English':'العربية';
   document.getElementById('name').placeholder=lang==='ar'?'اسمك':'Your name';
 });
-const adminPanel=document.getElementById('adminPanel');
-const adminBtn=document.getElementById('adminBtn');
-function readOrders(){try{return JSON.parse(localStorage.getItem('viralup_demo_orders')||'[]')}catch{return []}}
-function renderOrders(){
-  const orders=readOrders(), list=document.getElementById('ordersList');
-  document.getElementById('orderCount').textContent=lang==='ar'?`${orders.length} طلب`:`${orders.length} orders`;
-  if(!orders.length){list.innerHTML=`<p class="muted">${lang==='ar'?'لا توجد طلبات بعد.':'No orders yet.'}</p>`;return;}
-  list.innerHTML=orders.slice().reverse().map(o=>`<article class="card">
-    <h3>${escapeHtml(o.name)}</h3><p>${escapeHtml(o.service)}</p>
-    <p>${escapeHtml(o.contact)}</p><p>${escapeHtml(o.payment)}</p>
-    <p class="muted">${escapeHtml(o.created)}</p>
-    <p>${escapeHtml(o.details||'—')}</p>
-  </article>`).join('');
+const adminPanel = document.getElementById('adminPanel');
+const adminBtn = document.getElementById('adminBtn');
+
+let adminPassword = '';
+
+function escapeHtml(s) {
+  return String(s ?? '').replace(/[&<>"']/g, c => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;'
+  }[c]));
 }
-function escapeHtml(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
-adminBtn.addEventListener('click',()=>{
+
+async function renderOrders() {
+  const list = document.getElementById('ordersList');
+  const count = document.getElementById('orderCount');
+
+  list.innerHTML = '<p>جاري تحميل الطلبات...</p>';
+
+  try {
+    const response = await fetch('/api/orders', {
+      headers: {
+        'x-admin-password': adminPassword
+      },
+      cache: 'no-store'
+    });
+
+    if (response.status === 401) {
+      adminPassword = '';
+      sessionStorage.removeItem('viralup_admin_password');
+      list.innerHTML = '<p>كلمة السر غير صحيحة.</p>';
+      return;
+    }
+
+    if (!response.ok) throw new Error('Failed');
+
+    const data = await response.json();
+    const orders = data.orders || [];
+
+    count.textContent = lang === 'ar'
+      ? `${orders.length} طلب`
+      : `${orders.length} orders`;
+
+    if (!orders.length) {
+      list.innerHTML = '<p>لا توجد طلبات بعد.</p>';
+      return;
+    }
+
+    list.innerHTML = orders.map(o => `
+      <article class="card">
+        <h3>${escapeHtml(o.name)}</h3>
+        <p>${escapeHtml(o.service)}</p>
+        <p>${escapeHtml(o.contact)}</p>
+        <p>${escapeHtml(o.payment)}</p>
+        <p>${escapeHtml(o.profile)}</p>
+        <p>${escapeHtml(o.details)}</p>
+        <p class="muted">${escapeHtml(o.created_at)}</p>
+      </article>
+    `).join('');
+
+  } catch (error) {
+    list.innerHTML = '<p>تعذر تحميل الطلبات. حاول مرة أخرى.</p>';
+  }
+}
+
+adminBtn.addEventListener('click', async () => {
   adminPanel.classList.toggle('hidden');
-  if(!adminPanel.classList.contains('hidden')){renderOrders();adminPanel.scrollIntoView({behavior:'smooth'});}
+
+  if (!adminPanel.classList.contains('hidden')) {
+    if (!adminPassword) {
+      adminPassword = sessionStorage.getItem('viralup_admin_password') || '';
+    }
+
+    if (!adminPassword) {
+      adminPassword = prompt('أدخل كلمة سر الإدارة:') || '';
+      if (adminPassword) {
+        sessionStorage.setItem('viralup_admin_password', adminPassword);
+      }
+    }
+
+    if (adminPassword) {
+      await renderOrders();
+    }
+
+    adminPanel.scrollIntoView({ behavior: 'smooth' });
+  }
 });
-document.getElementById('clearOrders').addEventListener('click',()=>{
-  if(confirm(lang==='ar'?'متأكد من مسح الطلبات التجريبية؟':'Clear demo orders?')){localStorage.removeItem('viralup_demo_orders');renderOrders();}
-});
+
+document.getElementById('clearOrders').style.display = 'none';
 document.getElementById('orderForm').addEventListener('submit', async e => {
   e.preventDefault();
 
