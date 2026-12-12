@@ -4,12 +4,21 @@ module.exports = async (req, res) => {
   try {
     const sql = neon(process.env.DATABASE_URL);
 
-    // عرض الطلبات للإدارة فقط
-    if (req.method === "GET") {
-      const password = req.headers["x-admin-password"];
+    // إضافة عمود الحالة إذا لم يكن موجوداً
+    await sql`
+      ALTER TABLE orders
+      ADD COLUMN IF NOT EXISTS status TEXT DEFAULT 'جديد'
+    `;
 
-      if (!process.env.ADMIN_PASSWORD ||
-          password !== process.env.ADMIN_PASSWORD) {
+    // التحقق من كلمة سر الإدارة
+    const checkAdmin = () => {
+      return req.headers["x-admin-password"] === process.env.ADMIN_PASSWORD
+        && !!process.env.ADMIN_PASSWORD;
+    };
+
+    // عرض الطلبات
+    if (req.method === "GET") {
+      if (!checkAdmin()) {
         return res.status(401).json({ error: "Unauthorized" });
       }
 
@@ -26,7 +35,47 @@ module.exports = async (req, res) => {
       });
     }
 
-    // استقبال طلبات الزبائن
+    // تحديث حالة طلب
+    if (req.method === "PATCH") {
+      if (!checkAdmin()) {
+        return res.status(401).json({ error: "Unauthorized" });
+      }
+
+      const body = typeof req.body === "string"
+        ? JSON.parse(req.body)
+        : req.body;
+
+      const { id, status } = body || {};
+
+      const allowedStatuses = [
+        "جديد",
+        "تم التواصل",
+        "قيد التنفيذ",
+        "مكتمل"
+      ];
+
+      if (!id || !allowedStatuses.includes(status)) {
+        return res.status(400).json({ error: "Invalid data" });
+      }
+
+      const updated = await sql`
+        UPDATE orders
+        SET status = ${status}
+        WHERE id = ${id}
+        RETURNING *
+      `;
+
+      if (!updated.length) {
+        return res.status(404).json({ error: "Order not found" });
+      }
+
+      return res.status(200).json({
+        success: true,
+        order: updated[0]
+      });
+    }
+
+    // استقبال طلبات العملاء
     if (req.method === "POST") {
       const body = typeof req.body === "string"
         ? JSON.parse(req.body)
@@ -40,27 +89,17 @@ module.exports = async (req, res) => {
         });
       }
 
-      await sql`
-        CREATE TABLE IF NOT EXISTS orders (
-          id BIGSERIAL PRIMARY KEY,
-          name TEXT NOT NULL,
-          contact TEXT NOT NULL,
-          service TEXT NOT NULL,
-          profile TEXT,
-          details TEXT,
-          payment TEXT,
-          created_at TIMESTAMPTZ DEFAULT NOW()
-        )
-      `;
-
       const result = await sql`
         INSERT INTO orders
-        (name, contact, service, profile, details, payment)
+        (name, contact, service, profile, details, payment, status)
         VALUES (
-          ${name}, ${contact}, ${service},
+          ${name},
+          ${contact},
+          ${service},
           ${profile || ""},
           ${details || ""},
-          ${payment || ""}
+          ${payment || ""},
+          'جديد'
         )
         RETURNING id
       `;
@@ -77,6 +116,7 @@ module.exports = async (req, res) => {
 
   } catch (error) {
     console.error(error);
+
     return res.status(500).json({
       error: "Server error"
     });
