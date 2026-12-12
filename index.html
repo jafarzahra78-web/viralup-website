@@ -115,9 +115,7 @@ async function renderOrders() {
 
   try {
     const response = await fetch('/api/orders', {
-      headers: {
-        'x-admin-password': adminPassword
-      },
+      headers: { 'x-admin-password': adminPassword },
       cache: 'no-store'
     });
 
@@ -145,17 +143,53 @@ async function renderOrders() {
     list.innerHTML = orders.map(o => `
       <article class="card">
         <h3>${escapeHtml(o.name)}</h3>
-        <p>${escapeHtml(o.service)}</p>
-        <p>${escapeHtml(o.contact)}</p>
-        <p>${escapeHtml(o.payment)}</p>
-        <p>${escapeHtml(o.profile)}</p>
-        <p>${escapeHtml(o.details)}</p>
+        <p>الخدمة: ${escapeHtml(o.service)}</p>
+        <p>التواصل: ${escapeHtml(o.contact)}</p>
+        <p>الدفع: ${escapeHtml(o.payment)}</p>
+        <p>الرابط: ${escapeHtml(o.profile)}</p>
+        <p>التفاصيل: ${escapeHtml(o.details)}</p>
+        <p>الحالة الحالية: <strong>${escapeHtml(o.status || 'جديد')}</strong></p>
+
+        <select id="status-${o.id}">
+          <option value="جديد" ${o.status === 'جديد' ? 'selected' : ''}>جديد</option>
+          <option value="تم التواصل" ${o.status === 'تم التواصل' ? 'selected' : ''}>تم التواصل</option>
+          <option value="قيد التنفيذ" ${o.status === 'قيد التنفيذ' ? 'selected' : ''}>قيد التنفيذ</option>
+          <option value="مكتمل" ${o.status === 'مكتمل' ? 'selected' : ''}>مكتمل</option>
+        </select>
+
+        <button type="button" onclick="updateOrderStatus('${o.id}')">
+          حفظ الحالة
+        </button>
+
         <p class="muted">${escapeHtml(o.created_at)}</p>
       </article>
     `).join('');
 
   } catch (error) {
     list.innerHTML = '<p>تعذر تحميل الطلبات. حاول مرة أخرى.</p>';
+  }
+}
+
+async function updateOrderStatus(id) {
+  const status = document.getElementById(`status-${id}`).value;
+
+  try {
+    const response = await fetch('/api/orders', {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-admin-password': adminPassword
+      },
+      body: JSON.stringify({ id, status })
+    });
+
+    if (!response.ok) throw new Error('Failed');
+
+    alert('تم تحديث حالة الطلب بنجاح ❤️');
+    await renderOrders();
+
+  } catch (error) {
+    alert('تعذر تحديث الحالة. حاول مرة أخرى.');
   }
 }
 
